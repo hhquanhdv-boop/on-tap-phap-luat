@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ôn tập Pháp luật - Cao đẳng Dược</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,Segoe UI,Arial,sans-serif;background:#f3f4f6;color:#1f2937}
+.wrap{max-width:760px;margin:0 auto;padding:14px}
+h1{font-size:20px;margin:6px 0 12px}
+.card{background:#fff;border-radius:12px;padding:16px;box-shadow:0 1px 4px rgba(0,0,0,.1);margin-bottom:12px}
+select,input,button{font:inherit}
+select,input{padding:9px;border:1px solid #cbd5e1;border-radius:8px;width:100%;margin:4px 0 10px}
+button{cursor:pointer;border:0;border-radius:8px;padding:10px 16px;background:#2563eb;color:#fff;margin:3px 3px 3px 0}
+button.sec{background:#e5e7eb;color:#111}
+.row{display:flex;gap:10px}.row>div{flex:1}
+.bar{height:8px;background:#e5e7eb;border-radius:6px;overflow:hidden;margin:8px 0}
+.bar i{display:block;height:100%;background:#2563eb}
+.meta{font-size:13px;color:#6b7280;display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px}
+.q{font-size:18px;font-weight:600;margin:12px 0}
+.opt{display:block;width:100%;text-align:left;background:#fff;color:#111;border:2px solid #e5e7eb;padding:12px;margin:8px 0;border-radius:10px}
+.opt:hover:not(:disabled){border-color:#93c5fd}
+.opt.ok{color:#15803d;border-color:#16a34a;background:#f0fdf4;font-weight:700}
+.opt.bad{color:#dc2626;border-color:#dc2626;background:#fef2f2;font-weight:700}
+.opt:disabled{cursor:default}
+.note{color:#b45309;font-size:14px}
+.hide{display:none}
+.big{font-size:34px;font-weight:700;text-align:center;margin:10px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>📚 Ôn tập Pháp luật (<span id="total"></span> câu)</h1>
+
+<div id="home" class="card">
+  <div id="resume" class="hide" style="margin-bottom:10px"></div>
+  <label>Chọn phần ôn tập</label>
+  <select id="chapter"></select>
+  <div class="row">
+    <div><label>Từ câu số</label><input id="from" type="number" min="1" value="1"></div>
+    <div><label>Đến câu số</label><input id="to" type="number" min="1"></div>
+  </div>
+  <button id="start">▶ Bắt đầu</button>
+  <button class="sec" id="startWrong">❌ Ôn lại câu đã làm sai (<span id="wc">0</span>)</button>
+  <button class="sec" id="reset">🗑 Xóa tiến độ</button>
+</div>
+
+<div id="quiz" class="card hide">
+  <div class="meta"><span id="pos"></span><span id="score"></span></div>
+  <div class="bar"><i id="prog"></i></div>
+  <div class="meta"><span id="chap"></span></div>
+  <div class="q" id="qtext"></div>
+  <div id="opts"></div>
+  <div id="warn" class="note"></div>
+  <div style="margin-top:10px">
+    <button id="next" class="hide">Câu tiếp theo ➜</button>
+    <button class="sec" id="home2">⌂ Về trang chọn</button>
+  </div>
+</div>
+
+<div id="done" class="card hide">
+  <div class="big" id="final"></div>
+  <p id="finalTxt" style="text-align:center"></p>
+  <button id="again">Về trang chọn</button>
+</div>
+</div>
+
+<script src="data.js"></script>
+<script>
+const KEY="phapluat_progress_v1";
+const $=id=>document.getElementById(id);
+let st=JSON.parse(localStorage.getItem(KEY)||'{"wrong":[],"done":{}}');
+let list=[],idx=0,right=0,wrongN=0,answered=false,mode="";
+const save=()=>localStorage.setItem(KEY,JSON.stringify(st));
+$("total").textContent=QUESTIONS.length;
+const chapters=[...new Set(QUESTIONS.map(q=>q.c))];
+
+function fillChapters(){
+  const s=$("chapter");
+  s.innerHTML='<option value="">Tất cả các chương</option>'+chapters.map((c,i)=>
+    `<option value="${i}">${c} (${QUESTIONS.filter(q=>q.c===c).length} câu)</option>`).join("");
+}
+function range(){
+  const c=$("chapter").value;
+  const base=c===""?QUESTIONS:QUESTIONS.filter(q=>q.c===chapters[c]);
+  return base;
+}
+function updHome(){
+  const base=range();
+  $("from").value=1;$("from").max=base.length;
+  $("to").value=base.length;$("to").max=base.length;
+  $("wc").textContent=st.wrong.length;
+  const n=Object.keys(st.done).length;
+  const r=$("resume");
+  if(st.last){
+    r.classList.remove("hide");
+    r.innerHTML=`Đã làm <b>${n}</b>/${QUESTIONS.length} câu. <button id="cont">Tiếp tục từ câu toàn bộ #${st.last}</button>`;
+    $("cont").onclick=()=>{
+      $("chapter").value="";updHome();
+      $("from").value=Math.min(st.last+1,QUESTIONS.length);
+      $("to").value=QUESTIONS.length;start();
+    };
+  } else r.classList.add("hide");
+}
+function begin(l,m){
+  if(!l.length){alert("Không có câu hỏi nào!");return;}
+  list=l;idx=0;right=0;wrongN=0;mode=m;
+  $("home").classList.add("hide");$("done").classList.add("hide");$("quiz").classList.remove("hide");
+  show();
+}
+function start(){
+  const base=range();
+  let f=Math.max(1,+$("from").value||1),t=Math.min(base.length,+$("to").value||base.length);
+  begin(base.slice(f-1,t),"normal");
+}
+function show(){
+  const q=list[idx];answered=false;
+  $("pos").textContent=`Câu ${idx+1}/${list.length} (STT chung #${q.id})`;
+  $("score").textContent=`✔ ${right}   ✘ ${wrongN}`;
+  $("prog").style.width=(idx/list.length*100)+"%";
+  $("chap").textContent=q.c;
+  $("qtext").textContent=q.q;
+  $("warn").textContent=q.a?"":"⚠ Tài liệu gốc chưa đánh dấu đáp án đúng cho câu này.";
+  $("next").classList.add("hide");
+  $("next").textContent=idx==list.length-1?"Hoàn thành 🏁":"Câu tiếp theo ➜";
+  const box=$("opts");box.innerHTML="";
+  "ABCD".split("").forEach((L,i)=>{
+    const b=document.createElement("button");b.className="opt";
+    b.textContent=L+". "+(q.o[i]||"(thiếu phương án)");
+    b.onclick=()=>pick(L,b);b.dataset.l=L;box.appendChild(b);
+  });
+  window.scrollTo(0,0);
+}
+function pick(L,btn){
+  if(answered)return;answered=true;
+  const q=list[idx];
+  document.querySelectorAll(".opt").forEach(b=>{
+    b.disabled=true;
+    if(q.a&&b.dataset.l===q.a)b.classList.add("ok");
+  });
+  if(!q.a){}
+  else if(L===q.a){right++;st.wrong=st.wrong.filter(x=>x!==q.id);}
+  else{btn.classList.add("bad");wrongN++;if(!st.wrong.includes(q.id))st.wrong.push(q.id);}
+  st.done[q.id]=1;if(mode==="normal")st.last=q.id;save();
+  $("score").textContent=`✔ ${right}   ✘ ${wrongN}`;
+  $("next").classList.remove("hide");
+}
+$("next").onclick=()=>{
+  if(idx<list.length-1){idx++;show();}
+  else{
+    $("quiz").classList.add("hide");$("done").classList.remove("hide");
+    $("final").textContent=`${right}/${list.length}`;
+    $("finalTxt").textContent=`Đúng ${right}, sai ${wrongN}. Các câu sai được lưu để ôn lại.`;
+  }
+};
+document.addEventListener("keydown",e=>{
+  if($("quiz").classList.contains("hide"))return;
+  const k=e.key.toUpperCase();
+  if(!answered&&"ABCD".includes(k)&&k.length==1){document.querySelector(`.opt[data-l=${k}]`).click();}
+  else if(answered&&(e.key==="Enter"||e.key==="ArrowRight"))$("next").click();
+});
+function home(){
+  $("quiz").classList.add("hide");$("done").classList.add("hide");$("home").classList.remove("hide");updHome();
+}
+$("home2").onclick=home;$("again").onclick=home;
+$("chapter").onchange=updHome;
+$("start").onclick=start;
+$("startWrong").onclick=()=>begin(QUESTIONS.filter(q=>st.wrong.includes(q.id)),"wrong");
+$("reset").onclick=()=>{if(confirm("Xóa toàn bộ tiến độ và danh sách câu sai?")){st={wrong:[],done:{}};save();updHome();}};
+fillChapters();updHome();
+</script>
+</body>
+</html>
